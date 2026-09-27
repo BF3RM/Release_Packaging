@@ -37,22 +37,31 @@ jobs:
           echo "UPSTREAM_LL_TAG=$llTag" >> "$GITHUB_ENV"
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
 
+      # `exit 0` here would only end THIS step. The steps below check `skip`, so an
+      # unchanged bundle is not re-zipped and 'release' is not republished: a re-zip has
+      # new timestamps, so build-docker.yml saw a new zip hash every night and rebuilt the
+      # image and restarted the game server for nothing.
       - name: Skip If Bundle Already Exists
+        id: bundle
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           set -euo pipefail
           if gh release view "$RELEASE_TAG" -R ${{ github.repository }} >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists. Skipping."
-            exit 0
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Create Directory Structure
+        if: steps.bundle.outputs.skip != 'true'
         run: |
           set -euo pipefail
           mkdir -p Build/Admin/Mods tmp
 
       - name: Download Latest Releases
+        if: steps.bundle.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
@@ -66,6 +75,7 @@ jobs:
           gh release download -R BF3RM/RMLevelLoaderGen -p "rm-levelloader.zip" -D tmp/RMLevelLoader
 
       - name: Extract And Assemble
+        if: steps.bundle.outputs.skip != 'true'
         run: |
           set -euo pipefail
 
@@ -106,6 +116,7 @@ jobs:
           expand_zip_flatten "$llZip" "Build/Admin/Mods/rm-levelloader"
 
       - name: Create Zip Packages
+        if: steps.bundle.outputs.skip != 'true'
         run: |
           set -euo pipefail
 
@@ -118,6 +129,7 @@ jobs:
           popd
 
       - name: Create Release
+        if: steps.bundle.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
@@ -135,6 +147,7 @@ jobs:
             - RMLevelLoader: ${{ env.UPSTREAM_LL_TAG }}
 
       - name: Publish 'release' Tag
+        if: steps.bundle.outputs.skip != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
